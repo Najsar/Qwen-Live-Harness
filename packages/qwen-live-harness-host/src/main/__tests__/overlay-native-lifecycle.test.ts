@@ -33,10 +33,15 @@ function fixture(minimumNativeY?: number, diagnosticsEnabled = false) {
     'showOverlay',
     'overlayContentBounds',
     'applyLiveStatus',
+    'applyShortcutHealth',
+    'hostDeviceCapabilities',
+    'sessionRequiresGlobalShortcut',
     'stopLive',
     'createOverlay',
     'isTrustedSender',
     'registerIpc',
+    'overlayUsesClickThrough',
+    'setOverlayMouseIgnore',
     'syncPointerInteractivity',
     'dragOverlay',
     'persistOverlayPosition',
@@ -302,7 +307,7 @@ function fixture(minimumNativeY?: number, diagnosticsEnabled = false) {
       shortcut: 'Command+E',
     }),
     syncVisualCapture: () => {},
-    process,
+    process: { platform: 'darwin' },
   };
   const script = `let overlay;
 let themeColor = 'iris';

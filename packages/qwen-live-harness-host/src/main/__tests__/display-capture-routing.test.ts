@@ -158,7 +158,7 @@ function fixture() {
     writeLiveDiagnostic: (event: string, details: Record<string, unknown>) =>
       diagnostics.push({ event, details }),
     publishState: () => {},
-    process,
+    process: { platform: 'darwin' },
   };
   const api = runInNewContext(methods, context) as {
     captureOnDemandVisual: (value: object) => Promise<Record<string, unknown>>;

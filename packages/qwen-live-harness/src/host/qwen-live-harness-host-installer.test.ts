@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
 import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
@@ -21,6 +22,8 @@ import {
   downloadLiveHostRelease,
   isExpectedLiveHostSignature,
   LiveHostInstaller,
+  launchLinuxSourceHost,
+  locateCheckoutHostDirectory,
   LIVE_HOST_APP_PATH,
   LIVE_HOST_BUNDLE_ID,
   LIVE_HOST_DOWNLOAD_TIMEOUT_MS,
@@ -42,10 +45,15 @@ const executeFile = vi.hoisted(() =>
   >(),
 );
 
-vi.mock('node:child_process', async () => {
+const spawnMock = vi.hoisted(() => vi.fn());
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
   const { promisify } = await import('node:util');
   return {
+    ...actual,
     execFile: Object.assign(vi.fn(), { [promisify.custom]: executeFile }),
+    spawn: spawnMock,
   };
 });
 
@@ -56,7 +64,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 const sha = 'a'.repeat(64);
 
-beforeEach(() => executeFile.mockReset());
+beforeEach(() => {
+  executeFile.mockReset();
+  spawnMock.mockReset();
+});
 afterEach(() => vi.restoreAllMocks());
 
 function mockVerifiedApp() {
@@ -983,5 +994,93 @@ describe('LiveHostInstaller', () => {
     const result = await installer.refresh();
     expect(result.message).toBe(liveMessage('installer.setupFailed'));
     expect(error.cause).toBe(error);
+  });
+});
+
+describe('Linux source Host launch', () => {
+  function fakeChild() {
+    const child = new EventEmitter() as EventEmitter & {
+      kill: ReturnType<typeof vi.fn>;
+      unref: ReturnType<typeof vi.fn>;
+    };
+    child.kill = vi.fn(() => true);
+    child.unref = vi.fn();
+    return child;
+  }
+
+  async function mockCheckoutElectron() {
+    const readFile = fsp.readFile.bind(fsp);
+    vi.spyOn(fsp, 'readFile').mockImplementation(async (file, encoding) => {
+      if (String(file).endsWith(`${path.sep}path.txt`)) {
+        return 'electron';
+      }
+      return readFile(file, encoding as never);
+    });
+  }
+
+  async function waitForSpawnCall() {
+    await vi.waitFor(() => {
+      expect(spawnMock).toHaveBeenCalled();
+    });
+  }
+
+  it('resolves the checkout Host from the daemon package, not process.cwd()', () => {
+    const previous = process.cwd();
+    const untrusted = path.join(os.tmpdir(), 'qwen-live-untrusted-cwd');
+    process.chdir(os.tmpdir());
+    try {
+      const located = locateCheckoutHostDirectory();
+      expect(located.endsWith(`${path.sep}qwen-live-harness-host`)).toBe(true);
+      expect(located.startsWith(untrusted)).toBe(false);
+      expect(located).not.toBe(previous);
+    } finally {
+      process.chdir(previous);
+    }
+  });
+
+  it('waits for spawn before reporting Linux Host launch success', async () => {
+    await mockCheckoutElectron();
+    const child = fakeChild();
+    spawnMock.mockReturnValue(child);
+    let settled = false;
+    const pending = launchLinuxSourceHost().then(() => {
+      settled = true;
+    });
+    await waitForSpawnCall();
+    expect(settled).toBe(false);
+    expect(child.unref).not.toHaveBeenCalled();
+    child.emit('spawn');
+    await pending;
+    expect(settled).toBe(true);
+    expect(child.unref).toHaveBeenCalledOnce();
+  });
+
+  it.each(['ENOENT', 'EACCES'] as const)(
+    'rejects Linux Host launch on spawn %s',
+    async (code) => {
+      await mockCheckoutElectron();
+      const child = fakeChild();
+      spawnMock.mockReturnValue(child);
+      const pending = launchLinuxSourceHost();
+      await waitForSpawnCall();
+      const error = Object.assign(new Error(`spawn ${code}`), { code });
+      child.emit('error', error);
+      await expect(pending).rejects.toMatchObject({ code });
+      expect(child.kill).toHaveBeenCalled();
+      expect(child.unref).not.toHaveBeenCalled();
+    },
+  );
+
+  it('cancels a Linux Host launch before spawn succeeds', async () => {
+    await mockCheckoutElectron();
+    const child = fakeChild();
+    spawnMock.mockReturnValue(child);
+    const controller = new AbortController();
+    const pending = launchLinuxSourceHost({ signal: controller.signal });
+    await waitForSpawnCall();
+    controller.abort();
+    await expect(pending).rejects.toBeTruthy();
+    expect(child.kill).toHaveBeenCalled();
+    expect(child.unref).not.toHaveBeenCalled();
   });
 });

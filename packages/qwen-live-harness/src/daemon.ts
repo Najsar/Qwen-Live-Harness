@@ -502,6 +502,7 @@ export class LiveDaemon {
       host: coordinator,
       registry: this.registry,
       realtime: {
+        provider: this.config.realtime.provider,
         endpoint: this.config.realtime.endpoint,
         apiKey: this.config.realtime.apiKey,
         model: this.config.realtime.model,

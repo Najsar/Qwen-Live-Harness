@@ -512,12 +512,11 @@ async function installLatestHost(
   }
 }
 
-function locateCheckoutHostDirectory(): string {
+export function locateCheckoutHostDirectory(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
     path.resolve(here, '../../../qwen-live-harness-host'),
     path.resolve(here, '../../qwen-live-harness-host'),
-    path.resolve(process.cwd(), 'packages/qwen-live-harness-host'),
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(path.join(candidate, 'dist', 'main.cjs'))) {
@@ -543,7 +542,40 @@ async function findCheckoutElectron(hostDirectory: string): Promise<string> {
   return executable;
 }
 
-async function launchLinuxSourceHost(
+function waitForSpawn(
+  child: ReturnType<typeof spawn>,
+  signal?: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      child.off('error', onError);
+      child.off('spawn', onSpawn);
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const onError = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+    const onSpawn = () => {
+      cleanup();
+      resolve();
+    };
+    const onAbort = () => {
+      cleanup();
+      child.kill();
+      reject(signal?.reason ?? new Error('Linux Host launch cancelled.'));
+    };
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    child.once('error', onError);
+    child.once('spawn', onSpawn);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export async function launchLinuxSourceHost(
   options?: LiveHostLaunchOptions,
 ): Promise<void> {
   options?.signal?.throwIfAborted();
@@ -564,12 +596,20 @@ async function launchLinuxSourceHost(
   }
   const environment = { ...process.env };
   delete environment['ELECTRON_RUN_AS_NODE'];
+  options?.signal?.throwIfAborted();
   const child = spawn(electron, hostArgs, {
     cwd: hostDirectory,
     env: environment,
     detached: true,
     stdio: 'ignore',
   });
+  try {
+    await waitForSpawn(child, options?.signal);
+    options?.signal?.throwIfAborted();
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
   child.unref();
 }
 

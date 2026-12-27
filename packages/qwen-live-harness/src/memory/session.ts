@@ -420,6 +420,7 @@ export class MemorySession {
       !this.observerEnabled ||
       !this.observer.available ||
       this.options.config.observer.intervalSec <= 0 ||
+      this.visualSource === 'none' ||
       this.observerTimer !== undefined
     )
       return;
@@ -445,6 +446,7 @@ export class MemorySession {
       this.options.config.observer.intervalSec * 1000,
     );
     try {
+      if (this.visualSource === 'none') return;
       if (this.options.captureVision) {
         const captured = await this.options.captureVision();
         if (!current()) return;

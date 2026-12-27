@@ -645,6 +645,7 @@ function publicState(): HostPublicState {
     ...(visualInput ? { visualInput: { ...visualInput } } : {}),
     screenDisplays,
     canSelectScreenDisplay: connection.displayCaptureV1 === true,
+    capabilities: hostDeviceCapabilities(),
     ...(screenDisplaysError ? { screenDisplaysError } : {}),
     ...(connection.visualSettingsError
       ? { visualSettingsError: connection.visualSettingsError }
@@ -951,6 +952,21 @@ function setOverlayLayout(layout: OverlayLayout): void {
   syncPointerInteractivity();
 }
 
+function overlayUsesClickThrough(): boolean {
+  return process.platform === 'darwin';
+}
+
+function setOverlayMouseIgnore(
+  window: Electron.BrowserWindow,
+  ignore: boolean,
+): void {
+  if (!overlayUsesClickThrough()) {
+    window.setIgnoreMouseEvents(false);
+    return;
+  }
+  window.setIgnoreMouseEvents(ignore, { forward: true });
+}
+
 function syncPointerInteractivity(): void {
   if (!overlay || overlay.isDestroyed()) {
     pointerInteractive = false;
@@ -959,7 +975,7 @@ function syncPointerInteractivity(): void {
   const interactive = pointerOverInteractive || overlayDrag !== undefined;
   if (pointerInteractive === interactive) return;
   pointerInteractive = interactive;
-  overlay.setIgnoreMouseEvents(!interactive, { forward: true });
+  setOverlayMouseIgnore(overlay, !interactive);
 }
 
 function dragOverlay(
@@ -1486,11 +1502,18 @@ function stopLive(): void {
 }
 
 function failClosedForReadinessLoss(): void {
-  if (!isHostReady() && isActiveLiveCall(live)) stopLive();
-  else if (!isActiveLiveCall(live)) {
+  if (isActiveLiveCall(live)) stopLive();
+  else {
     stopLocalVisual();
     stopLocalAudio();
   }
+}
+
+function applyShortcutHealth(healthy: boolean): void {
+  const changed = selfChecks.globalShortcut !== healthy;
+  selfChecks.globalShortcut = healthy;
+  if (!healthy && sessionRequiresGlobalShortcut()) failClosedForReadinessLoss();
+  if (changed && sessionRequiresGlobalShortcut()) scheduleReadinessReconnect();
 }
 
 function failAudioAndRecheck(reason: string): void {
@@ -1624,9 +1647,7 @@ function applyLiveStatus(status: LiveStatus): void {
   if (nativeServicesActive) {
     const state = shortcut.replace(status.shortcut);
     if (!state.healthy && selfChecks.globalShortcut) {
-      selfChecks.globalShortcut = false;
-      failClosedForReadinessLoss();
-      if (sessionRequiresGlobalShortcut()) scheduleReadinessReconnect();
+      applyShortcutHealth(false);
     }
   }
   const blocker = hostReadinessBlocker();
@@ -2430,6 +2451,13 @@ function registerIpc(): void {
       return;
     }
     const source = value as VisualSource;
+    const capabilities = hostDeviceCapabilities();
+    if (
+      (source === 'screen' && !capabilities.screenCapture) ||
+      (source === 'camera' && !capabilities.camera)
+    ) {
+      return;
+    }
     if (
       !shouldRequestVisualSourceChange(
         visualInput.source,
@@ -2996,7 +3024,7 @@ function createOverlay(): BrowserWindow {
     visibleOnFullScreen: true,
     skipTransformProcessType: true,
   });
-  window.setIgnoreMouseEvents(true, { forward: true });
+  setOverlayMouseIgnore(window, true);
   window.on('blur', () => {
     if (window === overlay) resetOverlayInteraction(true);
   });
@@ -3401,12 +3429,8 @@ void app.whenReady().then(() => {
   createTray();
 
   shortcut = new LiveGlobalShortcut(globalShortcut, toggleLive, (state) => {
-    const changed = selfChecks.globalShortcut !== state.healthy;
-    selfChecks.globalShortcut = state.healthy;
-    if (!state.healthy) failClosedForReadinessLoss();
+    applyShortcutHealth(state.healthy);
     publishState();
-    if (changed && sessionRequiresGlobalShortcut())
-      scheduleReadinessReconnect();
   });
 
   appshotReadiness = new AppshotReadinessMonitor((state) => {

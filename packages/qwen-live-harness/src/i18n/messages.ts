@@ -208,6 +208,7 @@ export const LIVE_MESSAGES = {
   'ui.appName': { en: 'Qwen Live Harness', 'zh-CN': 'Qwen Live Harness' },
   'ui.screen': { en: 'Screen', 'zh-CN': '屏幕' },
   'ui.camera': { en: 'Camera', 'zh-CN': '摄像头' },
+  'ui.audioOnly': { en: 'Audio-only', 'zh-CN': '仅音频' },
   'ui.onDemand': { en: 'On Demand', 'zh-CN': '按需截图' },
   'ui.liveFeed': { en: 'Live Feed', 'zh-CN': '实时画面' },
   'ui.audioSource': { en: 'Audio Source', 'zh-CN': '音频来源' },

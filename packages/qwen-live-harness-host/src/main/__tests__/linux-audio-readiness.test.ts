@@ -109,19 +109,4 @@ describe('Linux audio-only Host readiness', () => {
     assert.equal(f.api.sessionRequiresGlobalShortcut(), true);
     assert.equal(f.api.hostReadinessBlocker(), 'global_shortcut');
   });
-
-  it('does not reconnect an audio-only call when a non-required shortcut fails', () => {
-    const source = readFileSync(
-      new URL('../index.ts', import.meta.url),
-      'utf8',
-    );
-    assert.match(
-      source,
-      /if \(sessionRequiresGlobalShortcut\(\)\) scheduleReadinessReconnect\(\);/u,
-    );
-    assert.match(
-      source,
-      /if \(changed && sessionRequiresGlobalShortcut\(\)\)\s+scheduleReadinessReconnect\(\);/u,
-    );
-  });
 });

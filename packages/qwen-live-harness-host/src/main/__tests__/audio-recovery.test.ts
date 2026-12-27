@@ -30,6 +30,8 @@ function fixture() {
     'hostDeviceCapabilities',
     'sessionRequiresGlobalShortcut',
     'hostReadinessBlocker',
+    'failClosedForReadinessLoss',
+    'applyShortcutHealth',
     'isHostReady',
     'effectiveLiveStatus',
     'publicState',
@@ -94,7 +96,7 @@ function fixture() {
       appshot: true,
     },
     visualInput: {
-      source: 'screen' as 'screen' | 'camera',
+      source: 'screen' as 'screen' | 'camera' | 'none',
       mode: 'on-demand' as 'on-demand' | 'live-feed',
     },
     daemonBootstrap: undefined,
@@ -129,9 +131,7 @@ function fixture() {
       actions.push(value.action);
       return true;
     },
-    failClosedForReadinessLoss: () => {
-      controls.stopLive();
-    },
+    isActiveLiveCall: policy.isActiveLiveCall,
     writeLiveDiagnostic: (name: string) => diagnostics.push(name),
     setTimeout: (callback: () => void, delay: number) => {
       const timer = { callback, delay, cancelled: false, unref() {} };
@@ -146,17 +146,19 @@ function fixture() {
       on: (name: string, handler: Handler) => handlers.set(name, handler),
     },
     READINESS_RECONNECT_DEBOUNCE_MS: 2500,
-    process,
+    process: { platform: 'darwin' as NodeJS.Platform },
   };
   const controls = runInNewContext(
     ts.transpileModule(
-      `${declarations.map((node) => node.getText(tree)).join('\n')}\n({ handleAudioFailure, failRecoverableAudio, toggleLive, stopLive, registerIpc, publicState, scheduleReadinessReconnect, newConversation, rebuildTrayMenu });`,
+      `${declarations.map((node) => node.getText(tree)).join('\n')}\n({ handleAudioFailure, failRecoverableAudio, failClosedForReadinessLoss, applyShortcutHealth, toggleLive, stopLive, registerIpc, publicState, scheduleReadinessReconnect, newConversation, rebuildTrayMenu });`,
       { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
     ).outputText,
     context,
   ) as {
     handleAudioFailure: (value: unknown, fallback: string) => void;
     failRecoverableAudio: (code: string, stage?: string) => void;
+    failClosedForReadinessLoss: () => void;
+    applyShortcutHealth: (healthy: boolean) => void;
     toggleLive: () => void;
     stopLive: () => void;
     registerIpc: () => void;
@@ -336,6 +338,43 @@ describe('recoverable Host audio failures', () => {
     assert.equal(f.context.audioError, undefined);
     assert.equal(f.context.audioRetryPending, false);
     assert.equal(f.timers[0]?.cancelled, true);
+  });
+
+  it('stops an active call when audio transport fails even if self-checks stay true', () => {
+    for (const platform of ['darwin', 'linux'] as const) {
+      const f = fixture();
+      f.context.process.platform = platform;
+      if (platform === 'linux') {
+        f.context.visualInput.source = 'none';
+        f.context.selfChecks.globalShortcut = false;
+      }
+      assert.equal(f.context.selfChecks.audioInput, true, platform);
+      assert.equal(f.context.selfChecks.audioOutput, true, platform);
+      f.controls.failRecoverableAudio('audio_capture_error');
+      assert.equal(f.context.audioTransportFailed, true, platform);
+      assert.equal(f.context.selfChecks.audioInput, true, platform);
+      assert.deepEqual(f.actions, ['stop'], platform);
+    }
+  });
+
+  it('keeps a Linux audio-only call alive when the optional shortcut fails', () => {
+    const f = fixture();
+    f.context.process.platform = 'linux';
+    f.context.visualInput.source = 'none';
+    f.context.selfChecks.globalShortcut = true;
+    f.controls.applyShortcutHealth(false);
+    assert.equal(f.context.selfChecks.globalShortcut, false);
+    assert.deepEqual(f.actions, []);
+    assert.equal(f.timers.length, 0);
+  });
+
+  it('stops a macOS call when the required shortcut fails', () => {
+    const f = fixture();
+    f.context.process.platform = 'darwin';
+    f.context.selfChecks.globalShortcut = true;
+    f.controls.applyShortcutHealth(false);
+    assert.equal(f.context.selfChecks.globalShortcut, false);
+    assert.deepEqual(f.actions, ['stop']);
   });
 
   it('keeps a failed retry recoverable and lets Command+E stop a pending retry', () => {

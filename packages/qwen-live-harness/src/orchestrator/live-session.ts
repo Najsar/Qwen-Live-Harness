@@ -65,7 +65,11 @@ import {
   type NotificationNarrationPreferences,
 } from '../realtime/notification-speech.js';
 import { analyzeQwenRealtimeImage } from '../realtime/visual-analysis.js';
-import { openRealtimeSession } from '../realtime/providers/registry.js';
+import {
+  DEFAULT_REALTIME_PROVIDER,
+  openRealtimeSession,
+  type RealtimeProviderId,
+} from '../realtime/providers/registry.js';
 import type {
   ContextCompactionConfig,
   ContextCompactionOptions,
@@ -381,6 +385,7 @@ export interface LiveHostControl {
 }
 
 export interface LiveRealtimeConfig {
+  provider?: RealtimeProviderId;
   endpoint: string;
   apiKey?: string;
   model: string;
@@ -746,7 +751,12 @@ export class LiveSession {
     this.openRealtime =
       options.openRealtime ??
       ((config, callbacks, deps) =>
-        openRealtimeSession('dashscope', config, callbacks, deps));
+        openRealtimeSession(
+          this.options.realtime.provider ?? DEFAULT_REALTIME_PROVIDER,
+          config,
+          callbacks,
+          deps,
+        ));
     this.searchRealtime = options.searchRealtime ?? searchQwenRealtime;
     this.notificationSpeech =
       options.notificationSpeech ?? synthesizeNotificationSpeech;
@@ -1475,9 +1485,10 @@ export class LiveSession {
     }
     if (call.source === 'screen' && call.displayId)
       this.observeDisplay(context, call.displayId);
-    context.proactive?.feedImage(call.image);
-    if (call.source !== 'none')
+    if (call.source !== 'none') {
+      context.proactive?.feedImage(call.image);
       context.memory?.feedImage(call.image, call.source);
+    }
     if (!context.realtime || !context.inputAudioStarted) {
       context.queuedVisualFrame = {
         source: call.source,
@@ -7108,6 +7119,7 @@ export class LiveSession {
     }
     const visualInput = context.visualInput;
     const source = visualInput.source;
+    if (source === 'none') return undefined;
     const capture = await this.captureVisualContext(
       context,
       false,

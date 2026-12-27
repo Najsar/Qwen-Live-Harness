@@ -24,6 +24,8 @@ function fixture() {
     'applyOverlayPosition',
     'setOverlayLayout',
     'dragOverlay',
+    'overlayUsesClickThrough',
+    'setOverlayMouseIgnore',
     'syncPointerInteractivity',
     'captureOnDemandVisual',
   ]);
@@ -143,6 +145,7 @@ function fixture() {
       mode: 'on-demand',
       screenDisplayId: 'primary',
     },
+    process: { platform: 'darwin' },
     live: { state: 'listening', callId: 'fixture', available: true },
     isHostReady: () => true,
     encodeScreenFrame: () => ({ image: 'fixture', width: 1280, height: 720 }),
