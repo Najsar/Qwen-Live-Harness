@@ -55,6 +55,12 @@ export type HostPublicState = {
   visualInput?: VisualInput;
   screenDisplays?: ScreenDisplay[];
   canSelectScreenDisplay?: boolean;
+  capabilities?: {
+    screenCapture: boolean;
+    appshot: boolean;
+    camera: boolean;
+    globalShortcut: boolean;
+  };
   screenDisplaysError?: string;
   visualSettingsError?: string;
   memory?: MemoryState;

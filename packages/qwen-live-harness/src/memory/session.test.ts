@@ -467,4 +467,37 @@ describe('memory observer lifecycle', () => {
       database.prepare('SELECT COUNT(*) AS n FROM stm_env').get()?.['n'],
     ).toBe(1);
   });
+
+  it('skips observer capture while visual source is none and resumes after a supported source', async () => {
+    vi.useFakeTimers();
+    const { create } = setup();
+    const capture = vi.fn(async () => ({
+      image: 'frame',
+      source: 'camera' as const,
+    }));
+    const observer = new ObserverClient({
+      config: DEFAULT_MEMORY_CONFIG.observer,
+      connection: { baseUrl: '' },
+      transport: async () => '用户在书桌旁阅读。',
+    });
+    const session = create({
+      config: {
+        ...structuredClone(DEFAULT_MEMORY_CONFIG),
+        observer: { ...DEFAULT_MEMORY_CONFIG.observer, enabled: true },
+      },
+      visualSource: 'none',
+      observer,
+      captureVision: capture,
+    });
+    session.startObserver();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(capture).not.toHaveBeenCalled();
+    session.setVisualSource('camera');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(capture).toHaveBeenCalledTimes(1);
+    session.setVisualSource('none');
+    capture.mockClear();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(capture).not.toHaveBeenCalled();
+  });
 });

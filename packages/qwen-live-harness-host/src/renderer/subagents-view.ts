@@ -95,6 +95,7 @@ const NOTIFICATION_KEYS = {
 const SOURCE_KEYS: Record<string, LiveMessageKey> = {
   screen: 'ui.screen',
   camera: 'ui.camera',
+  none: 'ui.audioOnly',
   audio: 'ui.microphone',
   timer: 'subagents.sourceTimer',
 };

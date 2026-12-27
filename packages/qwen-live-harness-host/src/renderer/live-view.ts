@@ -18,6 +18,7 @@ import {
   type LiveMessageKey,
 } from 'qwen-live-harness/i18n';
 import { uiText, uiLabel, localizeUi, initialUiLanguage } from './ui-text.ts';
+import { visualSourceAvailable } from './visual-source.ts';
 import { makeOverlayDraggable } from './overlay-drag.ts';
 import { applyTheme } from './theme.ts';
 import {
@@ -67,6 +68,10 @@ export class LiveView {
   private readonly setupCamera = button(
     'ui.camera',
     () => void this.action(() => this.api.setVisualSource('camera')),
+  );
+  private readonly setupNone = button(
+    'ui.audioOnly',
+    () => void this.action(() => this.api.setVisualSource('none')),
   );
   private readonly setupQuit = button('ui.quit', () => void this.quit());
   private readonly permissionRows = new Map<
@@ -160,8 +165,12 @@ export class LiveView {
     uiLabel(sources, 'ui.videoSource');
     uiText(this.setupScreen, 'ui.screen');
     uiText(this.setupCamera, 'ui.camera');
-    this.setupScreen.disabled = this.setupCamera.disabled = true;
-    sources.append(this.setupScreen, this.setupCamera);
+    uiText(this.setupNone, 'ui.audioOnly');
+    this.setupScreen.disabled =
+      this.setupCamera.disabled =
+      this.setupNone.disabled =
+        true;
+    sources.append(this.setupScreen, this.setupCamera, this.setupNone);
     const hint = document.createElement('p');
     hint.className = 'settings-hint';
     uiText(hint, 'ui.setupHint');
@@ -363,9 +372,11 @@ export class LiveView {
     const canRecoverAudio =
       Boolean(state.audioError) &&
       state.permissions.microphone === 'granted' &&
-      (state.visualInput?.source === 'camera'
-        ? state.permissions.camera === 'granted'
-        : state.permissions.screenRecording === 'granted');
+      (state.visualInput?.source === 'none'
+        ? true
+        : state.visualInput?.source === 'camera'
+          ? state.permissions.camera === 'granted'
+          : state.permissions.screenRecording === 'granted');
     const needsSetup =
       !canRecoverAudio &&
       shouldRenderSetup(state.live, state.connection === 'ready');
@@ -600,12 +611,16 @@ export class LiveView {
               ? liveText(language, 'ui.allowRequired')
               : liveText(language, 'ui.waiting')),
     );
-    for (const [control, selected] of [
-      [this.setupScreen, state.visualInput?.source === 'screen'],
-      [this.setupCamera, state.visualInput?.source === 'camera'],
+    for (const [control, source, selected] of [
+      [this.setupScreen, 'screen', state.visualInput?.source === 'screen'],
+      [this.setupCamera, 'camera', state.visualInput?.source === 'camera'],
+      [this.setupNone, 'none', state.visualInput?.source === 'none'],
     ] as const) {
       control.disabled =
-        pending || state.connection !== 'ready' || !state.visualInput;
+        pending ||
+        state.connection !== 'ready' ||
+        !state.visualInput ||
+        !visualSourceAvailable(state, source);
       control.classList.toggle('selected', selected);
       control.setAttribute('aria-pressed', String(selected));
     }
@@ -614,7 +629,9 @@ export class LiveView {
         permission === 'microphone' ||
         (state.visualInput?.source === 'camera'
           ? permission === 'camera'
-          : permission === 'screenRecording');
+          : state.visualInput?.source === 'screen'
+            ? permission === 'screenRecording'
+            : false);
       controls.row.hidden = state.connection !== 'ready' || !relevant;
       const granted = state.permissions[permission] === 'granted';
       text(

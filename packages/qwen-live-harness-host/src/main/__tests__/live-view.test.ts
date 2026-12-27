@@ -322,6 +322,25 @@ describe('persistent Live orb and Settings', () => {
     });
     assert.equal(h.layouts.at(-1), 'setup');
   });
+  it('keeps audio-only setup free of screen and camera permission rows', () => {
+    const h = setup();
+    const state = h.state();
+    h.update({
+      ...state,
+      live: { ...state.live, available: false, state: 'unavailable' },
+      visualInput: { ...state.visualInput!, source: 'none' },
+      permissions: {
+        ...state.permissions,
+        camera: 'denied',
+        screenRecording: 'denied',
+      },
+      canSelectScreenDisplay: false,
+    });
+    assert.equal(h.get('[data-permission="microphone"]').hidden, false);
+    assert.equal(h.get('[data-permission="camera"]').hidden, true);
+    assert.equal(h.get('[data-permission="screenRecording"]').hidden, true);
+  });
+
   it('requires Screen Recording without asking for accessibility in either Screen mode', () => {
     const h = setup();
     const state = h.state();
@@ -1380,6 +1399,52 @@ describe('persistent Live orb and Settings', () => {
       liveText('en', 'ui.actionFailed'),
     );
     assert.equal(select.disabled, false);
+  });
+
+  it('selects Audio-only and disables sources the Host cannot capture', async () => {
+    const h = setup();
+    const state = h.state();
+    h.update({
+      ...state,
+      live: { ...state.live, available: false, state: 'unavailable' },
+      visualInput: { ...state.visualInput!, source: 'none' },
+      capabilities: {
+        screenCapture: false,
+        appshot: false,
+        camera: true,
+        globalShortcut: true,
+      },
+    });
+    const screen = h.get<HTMLButtonElement>(
+      `[aria-label="${liveText('en', 'ui.screen')}"]`,
+    );
+    const camera = h.get<HTMLButtonElement>(
+      `[aria-label="${liveText('en', 'ui.camera')}"]`,
+    );
+    const audioOnly = h.get<HTMLButtonElement>(
+      `[aria-label="${liveText('en', 'ui.audioOnly')}"]`,
+    );
+    assert.equal(screen.disabled, true);
+    assert.equal(camera.disabled, false);
+    assert.equal(audioOnly.disabled, false);
+    assert.equal(audioOnly.getAttribute('aria-pressed'), 'true');
+    h.click(liveText('en', 'ui.camera'));
+    await settled();
+    assert.deepEqual(h.calls.at(-1), ['source', 'camera']);
+    h.update({
+      ...h.state(),
+      live: { ...baseline.live },
+      language: 'en',
+    });
+    h.click('Settings');
+    await settled();
+    const settingsNone = h.get<HTMLButtonElement>(
+      '.settings-panel [data-live-text="ui.audioOnly"]',
+    );
+    assert.equal(settingsNone.disabled, false);
+    assert.equal(settingsNone.textContent, liveText('en', 'ui.audioOnly'));
+    h.update({ ...h.state(), language: 'zh-CN' });
+    assert.equal(settingsNone.textContent, '仅音频');
   });
 });
 

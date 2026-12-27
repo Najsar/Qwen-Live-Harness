@@ -384,6 +384,7 @@ export class MemorySession {
     if (
       this.isClosed ||
       !this.observerEnabled ||
+      this.visualSource === 'none' ||
       source !== this.visualSource ||
       !image
     )
@@ -395,6 +396,7 @@ export class MemorySession {
     if (source === this.visualSource) return;
     this.stopObserver();
     this.visualSource = source;
+    if (source === 'none') return;
     this.scheduleObserver(0);
   }
 
@@ -418,6 +420,7 @@ export class MemorySession {
       !this.observerEnabled ||
       !this.observer.available ||
       this.options.config.observer.intervalSec <= 0 ||
+      this.visualSource === 'none' ||
       this.observerTimer !== undefined
     )
       return;
@@ -443,6 +446,7 @@ export class MemorySession {
       this.options.config.observer.intervalSec * 1000,
     );
     try {
+      if (this.visualSource === 'none') return;
       if (this.options.captureVision) {
         const captured = await this.options.captureVision();
         if (!current()) return;

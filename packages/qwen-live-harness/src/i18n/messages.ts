@@ -208,6 +208,7 @@ export const LIVE_MESSAGES = {
   'ui.appName': { en: 'Qwen Live Harness', 'zh-CN': 'Qwen Live Harness' },
   'ui.screen': { en: 'Screen', 'zh-CN': '屏幕' },
   'ui.camera': { en: 'Camera', 'zh-CN': '摄像头' },
+  'ui.audioOnly': { en: 'Audio-only', 'zh-CN': '仅音频' },
   'ui.onDemand': { en: 'On Demand', 'zh-CN': '按需截图' },
   'ui.liveFeed': { en: 'Live Feed', 'zh-CN': '实时画面' },
   'ui.audioSource': { en: 'Audio Source', 'zh-CN': '音频来源' },
@@ -290,8 +291,9 @@ export const LIVE_MESSAGES = {
   'ui.cameraBadge': { en: 'Camera · {mode}', 'zh-CN': '摄像头 · {mode}' },
   'ui.localPreview': { en: 'Local preview', 'zh-CN': '本地预览' },
   'ui.setupHint': {
-    en: 'Choose Screen or Camera. Only that video source needs access; microphone permission is separate.',
-    'zh-CN': '选择屏幕或摄像头，只需授权所选画面来源；麦克风需要单独授权。',
+    en: 'Choose Screen, Camera, or Audio-only. A video source needs its own access; microphone permission is separate.',
+    'zh-CN':
+      '可选择屏幕、摄像头或仅音频。画面来源需要单独授权；麦克风也需要单独授权。',
   },
   'ui.microphone': { en: 'Microphone', 'zh-CN': '麦克风' },
   'ui.accessibility': { en: 'Accessibility', 'zh-CN': '辅助功能' },
@@ -1247,6 +1249,15 @@ export const LIVE_MESSAGES = {
     'zh-CN':
       '请配置 DashScope API key：设置环境变量 DASHSCOPE_API_KEY，或填写 config.json 中的 realtimeApiKey。',
   },
+  'config.realtimeProviderUnknown': {
+    en: 'Unknown realtime provider {provider}. Use dashscope, local-native, or local-cascade.',
+    'zh-CN':
+      '未知的实时语音提供方 {provider}。请使用 dashscope、local-native 或 local-cascade。',
+  },
+  'config.realtimeProviderUnimplemented': {
+    en: 'Realtime provider {provider} is not implemented. Use dashscope.',
+    'zh-CN': '实时语音提供方 {provider} 尚未实现，请使用 dashscope。',
+  },
   'config.portInvalid': {
     en: 'port or QWEN_LIVE_HARNESS_PORT must be an integer from 0 to 65535.',
     'zh-CN': 'port 或环境变量 QWEN_LIVE_HARNESS_PORT 必须是 0–65535 的整数。',
@@ -1305,8 +1316,8 @@ export const LIVE_MESSAGES = {
     'zh-CN': '桌面应用与命令行程序不兼容，请安装配套版本。',
   },
   'runtime.microphonePermission': {
-    en: 'Allow microphone access in System Settings to start a call.',
-    'zh-CN': '请在系统设置中允许使用麦克风，再开始通话。',
+    en: 'Allow microphone access to start a call.',
+    'zh-CN': '请允许使用麦克风，再开始通话。',
   },
   'runtime.cameraPermission': {
     en: 'Allow camera access in System Settings to use this video source.',
@@ -1623,6 +1634,11 @@ export const LIVE_MESSAGES = {
   'installer.macOnly': {
     en: 'Qwen Live Harness Host is available only on macOS.',
     'zh-CN': 'Qwen Live Harness Host 仅支持 macOS。',
+  },
+  'installer.linuxSourceRequired': {
+    en: 'On Linux, start the source Host from this checkout with npm start after installing Host dependencies.',
+    'zh-CN':
+      '在 Linux 上请先安装 Host 依赖，再从本仓库用 npm start 启动源码 Host。',
   },
   'installer.notInstalled': {
     en: 'Qwen Live Harness Host is not installed. Run qwen-live-harness init to install it.',

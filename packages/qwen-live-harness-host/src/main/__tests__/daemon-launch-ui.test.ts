@@ -24,6 +24,7 @@ function fixture() {
     'prepareDaemonLaunch',
     'rebuildTrayMenu',
     'publicState',
+    'hostDeviceCapabilities',
   ]);
   const functions = tree.statements.filter(
     (node) =>
@@ -75,6 +76,7 @@ function fixture() {
     daemonDiscoveryPath: '/fixture/run/daemon.json',
     startupInvocationError: undefined as string | undefined,
     process: {
+      platform: 'darwin',
       env: { QWEN_LIVE_HARNESS_DISCOVERY_FILE: '/fixture/run/daemon.json' },
     },
     resolveDiscoveryPath,

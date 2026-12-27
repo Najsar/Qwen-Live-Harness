@@ -11,6 +11,7 @@ import {
   type LiveMessageKey,
 } from 'qwen-live-harness/i18n';
 import { uiText, uiLabel, localizeUi } from './ui-text.ts';
+import { visualSourceAvailable } from './visual-source.ts';
 import { makeOverlayDraggable } from './overlay-drag.ts';
 import { LIVE_THEME_COLORS, type LiveThemeColor } from '../shared/theme.ts';
 
@@ -56,6 +57,10 @@ export class SettingsPanel {
   private readonly sourceCamera = button(
     'ui.camera',
     () => void this.run(() => this.api.setVisualSource('camera')),
+  );
+  private readonly sourceNone = button(
+    'ui.audioOnly',
+    () => void this.run(() => this.api.setVisualSource('none')),
   );
   private readonly modeDemand = button(
     'ui.onDemand',
@@ -266,6 +271,7 @@ export class SettingsPanel {
       'ui.videoSource',
       this.sourceScreen,
       this.sourceCamera,
+      this.sourceNone,
     );
     source.querySelector('strong')!.prepend(uiIcon('camera'));
     this.displayField.classList.add('settings-row');
@@ -608,9 +614,17 @@ export class SettingsPanel {
         );
     this.display.title = this.display.selectedOptions[0]?.textContent ?? '';
     this.device.title = this.device.selectedOptions[0]?.textContent ?? '';
+    for (const [control, source, selected] of [
+      [this.sourceScreen, 'screen', state.visualInput?.source === 'screen'],
+      [this.sourceCamera, 'camera', state.visualInput?.source === 'camera'],
+      [this.sourceNone, 'none', state.visualInput?.source === 'none'],
+    ] as const) {
+      control.disabled =
+        visualDisabled || !visualSourceAvailable(state, source);
+      control.classList.toggle('selected', selected);
+      control.setAttribute('aria-pressed', String(selected));
+    }
     for (const [control, selected] of [
-      [this.sourceScreen, state.visualInput?.source === 'screen'],
-      [this.sourceCamera, state.visualInput?.source === 'camera'],
       [this.modeDemand, state.visualInput?.mode === 'on-demand'],
       [this.modeFeed, state.visualInput?.mode === 'live-feed'],
     ] as const) {

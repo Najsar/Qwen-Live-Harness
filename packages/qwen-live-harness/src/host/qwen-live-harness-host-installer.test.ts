@@ -4,10 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIVE_HOST_PROTOCOL_VERSION } from './types.js';
 import { PACKAGE_VERSION } from '../version.js';
@@ -21,6 +24,8 @@ import {
   downloadLiveHostRelease,
   isExpectedLiveHostSignature,
   LiveHostInstaller,
+  launchLinuxSourceHost,
+  locateCheckoutHostDirectory,
   LIVE_HOST_APP_PATH,
   LIVE_HOST_BUNDLE_ID,
   LIVE_HOST_DOWNLOAD_TIMEOUT_MS,
@@ -42,10 +47,15 @@ const executeFile = vi.hoisted(() =>
   >(),
 );
 
-vi.mock('node:child_process', async () => {
+const spawnMock = vi.hoisted(() => vi.fn());
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
   const { promisify } = await import('node:util');
   return {
+    ...actual,
     execFile: Object.assign(vi.fn(), { [promisify.custom]: executeFile }),
+    spawn: spawnMock,
   };
 });
 
@@ -56,7 +66,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 const sha = 'a'.repeat(64);
 
-beforeEach(() => executeFile.mockReset());
+beforeEach(() => {
+  executeFile.mockReset();
+  spawnMock.mockReset();
+});
 afterEach(() => vi.restoreAllMocks());
 
 function mockVerifiedApp() {
@@ -808,6 +821,23 @@ describe('LiveHostInstaller', () => {
     expect(installLatest).not.toHaveBeenCalled();
   });
 
+  it('launches a Linux source Host without treating installation as macOS-only', async () => {
+    const launch = vi.fn(async () => {});
+    const linux = new LiveHostInstaller({
+      platform: 'linux',
+      architecture: 'x64',
+      launch,
+    });
+    await expect(linux.launch()).resolves.toMatchObject({
+      state: 'installed',
+    });
+    expect(launch).toHaveBeenCalledOnce();
+    await expect(linux.ensureInstalled()).resolves.toMatchObject({
+      state: 'error',
+      retryable: false,
+    });
+  });
+
   it('keeps an installation failure retryable', async () => {
     const installer = new LiveHostInstaller({
       platform: 'darwin',
@@ -966,5 +996,151 @@ describe('LiveHostInstaller', () => {
     const result = await installer.refresh();
     expect(result.message).toBe(liveMessage('installer.setupFailed'));
     expect(error.cause).toBe(error);
+  });
+});
+
+describe('Linux source Host launch', () => {
+  const fixtures: string[] = [];
+
+  afterEach(() => {
+    for (const directory of fixtures.splice(0)) {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  function fakeChild() {
+    const child = new EventEmitter() as EventEmitter & {
+      kill: ReturnType<typeof vi.fn>;
+      unref: ReturnType<typeof vi.fn>;
+    };
+    child.kill = vi.fn(() => true);
+    child.unref = vi.fn();
+    return child;
+  }
+
+  function createCheckoutFixture() {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'qwen-live-checkout-'));
+    fixtures.push(root);
+    const daemonHostDir = path.join(
+      root,
+      'packages',
+      'qwen-live-harness',
+      'dist',
+      'host',
+    );
+    const hostDirectory = path.join(root, 'packages', 'qwen-live-harness-host');
+    const electronDirectory = path.join(
+      hostDirectory,
+      'node_modules',
+      'electron',
+    );
+    mkdirSync(daemonHostDir, { recursive: true });
+    mkdirSync(path.join(hostDirectory, 'dist'), { recursive: true });
+    mkdirSync(path.join(electronDirectory, 'dist'), { recursive: true });
+    writeFileSync(
+      path.join(hostDirectory, 'dist', 'main.cjs'),
+      'module.exports = {};\n',
+    );
+    writeFileSync(
+      path.join(hostDirectory, 'package.json'),
+      JSON.stringify({ name: 'qwen-live-harness-host' }),
+    );
+    writeFileSync(
+      path.join(electronDirectory, 'package.json'),
+      JSON.stringify({ name: 'electron', main: 'index.js' }),
+    );
+    writeFileSync(path.join(electronDirectory, 'path.txt'), 'electron');
+    writeFileSync(path.join(electronDirectory, 'dist', 'electron'), '');
+    return {
+      hostDirectory,
+      discovery: {
+        moduleUrl: pathToFileURL(
+          path.join(daemonHostDir, 'qwen-live-harness-host-installer.js'),
+        ).href,
+      },
+    };
+  }
+
+  async function waitForSpawnCall() {
+    await vi.waitFor(() => {
+      expect(spawnMock).toHaveBeenCalled();
+    });
+  }
+
+  it('resolves the checkout Host from the daemon package, not process.cwd()', () => {
+    const fixture = createCheckoutFixture();
+    const previous = process.cwd();
+    const untrusted = mkdtempSync(
+      path.join(os.tmpdir(), 'qwen-live-untrusted-'),
+    );
+    fixtures.push(untrusted);
+    mkdirSync(path.join(untrusted, 'qwen-live-harness-host', 'dist'), {
+      recursive: true,
+    });
+    writeFileSync(
+      path.join(untrusted, 'qwen-live-harness-host', 'dist', 'main.cjs'),
+      'module.exports = {};\n',
+    );
+    process.chdir(untrusted);
+    try {
+      const located = locateCheckoutHostDirectory(fixture.discovery);
+      expect(located).toBe(fixture.hostDirectory);
+      expect(located.startsWith(untrusted)).toBe(false);
+      expect(located).not.toBe(previous);
+    } finally {
+      process.chdir(previous);
+    }
+  });
+
+  it('waits for spawn before reporting Linux Host launch success', async () => {
+    const fixture = createCheckoutFixture();
+    const child = fakeChild();
+    spawnMock.mockReturnValue(child);
+    let settled = false;
+    const pending = launchLinuxSourceHost(undefined, fixture.discovery).then(
+      () => {
+        settled = true;
+      },
+    );
+    await waitForSpawnCall();
+    expect(settled).toBe(false);
+    expect(child.unref).not.toHaveBeenCalled();
+    child.emit('spawn');
+    await pending;
+    expect(settled).toBe(true);
+    expect(child.unref).toHaveBeenCalledOnce();
+    expect(spawnMock.mock.calls[0]?.[1]).toEqual([fixture.hostDirectory]);
+  });
+
+  it.each(['ENOENT', 'EACCES'] as const)(
+    'rejects Linux Host launch on spawn %s',
+    async (code) => {
+      const fixture = createCheckoutFixture();
+      const child = fakeChild();
+      spawnMock.mockReturnValue(child);
+      const pending = launchLinuxSourceHost(undefined, fixture.discovery);
+      await waitForSpawnCall();
+      const error = Object.assign(new Error(`spawn ${code}`), { code });
+      child.emit('error', error);
+      await expect(pending).rejects.toMatchObject({ code });
+      expect(child.kill).toHaveBeenCalled();
+      expect(child.unref).not.toHaveBeenCalled();
+    },
+  );
+
+  it('cancels a Linux Host launch before spawn succeeds', async () => {
+    const fixture = createCheckoutFixture();
+    const child = fakeChild();
+    spawnMock.mockReturnValue(child);
+    const controller = new AbortController();
+    const pending = launchLinuxSourceHost(
+      { signal: controller.signal },
+      fixture.discovery,
+    );
+    await waitForSpawnCall();
+    controller.abort();
+    await expect(pending).rejects.toBeTruthy();
+    expect(child.kill).toHaveBeenCalled();
+    expect(child.unref).not.toHaveBeenCalled();
   });
 });

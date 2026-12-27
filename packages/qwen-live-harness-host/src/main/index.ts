@@ -123,7 +123,7 @@ import {
   shouldStopLiveOnToggle,
 } from './live-state-policy.ts';
 
-if (process.platform !== 'darwin') {
+if (process.platform !== 'darwin' && process.platform !== 'linux') {
   app.exit(1);
 }
 
@@ -315,7 +315,7 @@ let live: LiveStatus = {
   v: 1,
   available: false,
   state: 'unavailable',
-  shortcut: 'Command+E',
+  shortcut: process.platform === 'linux' ? 'Control+E' : 'Command+E',
   blocker: 'host_disconnected',
 };
 
@@ -433,19 +433,28 @@ function closeHostInputCapture(reason: string): void {
   closeAudioCapture(capture, reason);
 }
 
+function sessionRequiresGlobalShortcut(): boolean {
+  const capabilities = hostDeviceCapabilities();
+  return capabilities.screenCapture || capabilities.appshot;
+}
+
 function hostReadinessBlocker(): string | undefined {
   if (permissions.microphone !== 'granted') return 'microphone_permission';
-  if (visualInput?.source === 'camera') {
+  const visualSource =
+    visualInput?.source ??
+    (hostDeviceCapabilities().screenCapture ? 'screen' : 'none');
+  if (visualSource === 'camera') {
     if (permissions.camera !== 'granted') return 'camera_permission';
-  } else {
+  } else if (visualSource === 'screen') {
     if (permissions.screenRecording !== 'granted')
       return 'screen_recording_permission';
   }
   if (!selfChecks.audioInput) return 'audio_input';
   if (!selfChecks.audioOutput) return 'audio_output';
-  if (!selfChecks.globalShortcut) return 'global_shortcut';
+  if (sessionRequiresGlobalShortcut() && !selfChecks.globalShortcut)
+    return 'global_shortcut';
   if (
-    visualInput?.source !== 'camera' &&
+    visualSource === 'screen' &&
     visualInput?.mode !== 'live-feed' &&
     !selfChecks.appshot
   )
@@ -494,7 +503,34 @@ function effectiveLiveStatus(): LiveStatus {
   );
 }
 
+function hostDeviceCapabilities(): {
+  screenCapture: boolean;
+  appshot: boolean;
+  camera: boolean;
+  globalShortcut: boolean;
+} {
+  const desktopCapture = process.platform === 'darwin';
+  return {
+    screenCapture: desktopCapture,
+    appshot: desktopCapture,
+    camera: true,
+    globalShortcut: true,
+  };
+}
+
 function microphonePermission(): PermissionState {
+  if (process.platform !== 'darwin') {
+    try {
+      const status = systemPreferences.getMediaAccessStatus('microphone');
+      if (status === 'granted') return 'granted';
+      if (status === 'denied' || status === 'restricted') return 'denied';
+    } catch {
+      /* Linux Chromium reports media access through getUserMedia. */
+    }
+    if (selfChecks.audioInput || permissions.microphone === 'granted')
+      return 'granted';
+    return 'not_determined';
+  }
   const status = systemPreferences.getMediaAccessStatus('microphone');
   if (status === 'granted') return 'granted';
   if (status === 'denied' || status === 'restricted') return 'denied';
@@ -502,6 +538,16 @@ function microphonePermission(): PermissionState {
 }
 
 function cameraPermission(): PermissionState {
+  if (process.platform !== 'darwin') {
+    try {
+      const status = systemPreferences.getMediaAccessStatus('camera');
+      if (status === 'granted') return 'granted';
+      if (status === 'denied' || status === 'restricted') return 'denied';
+    } catch {
+      /* Linux Chromium reports camera access through getUserMedia. */
+    }
+    return 'not_determined';
+  }
   const status = systemPreferences.getMediaAccessStatus('camera');
   if (status === 'granted') return 'granted';
   if (status === 'denied' || status === 'restricted') return 'denied';
@@ -512,10 +558,13 @@ function visualSourceReady(
   source: VisualSource,
   mode = visualInput?.mode,
 ): boolean {
-  return source === 'camera'
-    ? permissions.camera === 'granted'
-    : permissions.screenRecording === 'granted' &&
-        (mode === 'live-feed' || selfChecks.appshot);
+  if (source === 'none') return true;
+  if (source === 'camera') return permissions.camera === 'granted';
+  return (
+    hostDeviceCapabilities().screenCapture &&
+    permissions.screenRecording === 'granted' &&
+    (mode === 'live-feed' || selfChecks.appshot)
+  );
 }
 
 function refreshScreenDisplays(): void {
@@ -598,6 +647,7 @@ function publicState(): HostPublicState {
     ...(visualInput ? { visualInput: { ...visualInput } } : {}),
     screenDisplays,
     canSelectScreenDisplay: connection.displayCaptureV1 === true,
+    capabilities: hostDeviceCapabilities(),
     ...(screenDisplaysError ? { screenDisplaysError } : {}),
     ...(connection.visualSettingsError
       ? { visualSettingsError: connection.visualSettingsError }
@@ -904,6 +954,21 @@ function setOverlayLayout(layout: OverlayLayout): void {
   syncPointerInteractivity();
 }
 
+function overlayUsesClickThrough(): boolean {
+  return process.platform === 'darwin';
+}
+
+function setOverlayMouseIgnore(
+  window: Electron.BrowserWindow,
+  ignore: boolean,
+): void {
+  if (!overlayUsesClickThrough()) {
+    window.setIgnoreMouseEvents(false);
+    return;
+  }
+  window.setIgnoreMouseEvents(ignore, { forward: true });
+}
+
 function syncPointerInteractivity(): void {
   if (!overlay || overlay.isDestroyed()) {
     pointerInteractive = false;
@@ -912,7 +977,7 @@ function syncPointerInteractivity(): void {
   const interactive = pointerOverInteractive || overlayDrag !== undefined;
   if (pointerInteractive === interactive) return;
   pointerInteractive = interactive;
-  overlay.setIgnoreMouseEvents(!interactive, { forward: true });
+  setOverlayMouseIgnore(overlay, !interactive);
 }
 
 function dragOverlay(
@@ -1316,6 +1381,13 @@ function syncVisualCapture(): void {
     visualReady = false;
     return;
   }
+  if (settings.source === 'none') {
+    stopScreenFeed();
+    sendRendererCommand('live:camera:set-capture', { enabled: false });
+    visualReady = false;
+    visualError = undefined;
+    return;
+  }
   if (settings.source === 'screen') {
     sendRendererCommand('live:camera:set-capture', { enabled: false });
     if (callActive && settings.mode === 'live-feed') startScreenFeed(settings);
@@ -1437,6 +1509,13 @@ function failClosedForReadinessLoss(): void {
     stopLocalVisual();
     stopLocalAudio();
   }
+}
+
+function applyShortcutHealth(healthy: boolean): void {
+  const changed = selfChecks.globalShortcut !== healthy;
+  selfChecks.globalShortcut = healthy;
+  if (!healthy && sessionRequiresGlobalShortcut()) failClosedForReadinessLoss();
+  if (changed && sessionRequiresGlobalShortcut()) scheduleReadinessReconnect();
 }
 
 function failAudioAndRecheck(reason: string): void {
@@ -1570,9 +1649,7 @@ function applyLiveStatus(status: LiveStatus): void {
   if (nativeServicesActive) {
     const state = shortcut.replace(status.shortcut);
     if (!state.healthy && selfChecks.globalShortcut) {
-      selfChecks.globalShortcut = false;
-      failClosedForReadinessLoss();
-      scheduleReadinessReconnect();
+      applyShortcutHealth(false);
     }
   }
   const blocker = hostReadinessBlocker();
@@ -1745,7 +1822,7 @@ function activateNativeServices(): void {
   beginMediaPermissionMonitor();
   sendRendererCommand(
     'live:audio:initialize',
-    permissions.microphone === 'granted',
+    permissions.microphone === 'granted' || process.platform !== 'darwin',
   );
 }
 
@@ -1797,7 +1874,10 @@ async function requestCameraPermission(
   const generation = nativeServiceGeneration;
   let granted = false;
   try {
-    granted = await systemPreferences.askForMediaAccess('camera');
+    granted =
+      process.platform === 'darwin'
+        ? await systemPreferences.askForMediaAccess('camera')
+        : true;
   } catch (error) {
     writeLiveDiagnostic('camera_permission_error', {
       code: 'camera_permission_request_failed',
@@ -1820,9 +1900,10 @@ async function requestCameraPermission(
       code: 'camera_permission_denied',
     });
     if (visualInput?.source === 'camera') failClosedForReadinessLoss();
-    void shell.openExternal(
-      'x-apple.systempreferences:com.apple.preference.security?Privacy_Camera',
-    );
+    if (process.platform === 'darwin')
+      void shell.openExternal(
+        'x-apple.systempreferences:com.apple.preference.security?Privacy_Camera',
+      );
   }
   publishState();
   if (reconnectAfterChange) scheduleReadinessReconnect('visual');
@@ -2365,13 +2446,20 @@ function registerIpc(): void {
     if (
       !isTrustedSender(event) ||
       quitState !== undefined ||
-      (value !== 'screen' && value !== 'camera') ||
+      (value !== 'screen' && value !== 'camera' && value !== 'none') ||
       !visualInput ||
       !canChangeLiveVisualInput(live, visualInput, connection.phase === 'ready')
     ) {
       return;
     }
     const source = value as VisualSource;
+    const capabilities = hostDeviceCapabilities();
+    if (
+      (source === 'screen' && !capabilities.screenCapture) ||
+      (source === 'camera' && !capabilities.camera)
+    ) {
+      return;
+    }
     if (
       !shouldRequestVisualSourceChange(
         visualInput.source,
@@ -2493,7 +2581,10 @@ function registerIpc(): void {
         const generation = nativeServiceGeneration;
         let granted: boolean;
         try {
-          granted = await systemPreferences.askForMediaAccess('microphone');
+          granted =
+            process.platform === 'darwin'
+              ? await systemPreferences.askForMediaAccess('microphone')
+              : true;
         } catch (error) {
           writeLiveDiagnostic('permission_request_failed', {
             permission: 'microphone',
@@ -2522,9 +2613,10 @@ function registerIpc(): void {
             permission: 'microphone',
             code: 'microphone_permission_denied',
           });
-          void shell.openExternal(
-            'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
-          );
+          if (process.platform === 'darwin')
+            void shell.openExternal(
+              'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
+            );
         }
         publishState();
         scheduleReadinessReconnect();
@@ -2829,13 +2921,19 @@ function registerIpc(): void {
       publishState();
       return;
     }
+    const previousMicrophone = permissions.microphone;
     const changed =
       selfChecks.audioInput !== nextInput ||
       selfChecks.audioOutput !== nextOutput;
     selfChecks.audioInput = nextInput;
     selfChecks.audioOutput = nextOutput;
-    if (nextInput && nextOutput) audioTransportFailed = false;
-    else {
+    if (nextInput && nextOutput) {
+      audioTransportFailed = false;
+      if (process.platform !== 'darwin') {
+        permissions.microphone =
+          microphonePermission() === 'denied' ? 'denied' : 'granted';
+      }
+    } else {
       if (
         !checking &&
         permissions.microphone === 'granted' &&
@@ -2847,7 +2945,8 @@ function registerIpc(): void {
       failClosedForReadinessLoss();
     }
     publishState();
-    if (changed) scheduleReadinessReconnect();
+    if (changed || permissions.microphone !== previousMicrophone)
+      scheduleReadinessReconnect();
   });
   ipcMain.on('live:audio:capture-error', (event, value: unknown) => {
     if (isTrustedSender(event) && rendererEventsEnabled) {
@@ -2932,7 +3031,7 @@ function createOverlay(): BrowserWindow {
     visibleOnFullScreen: true,
     skipTransformProcessType: true,
   });
-  window.setIgnoreMouseEvents(true, { forward: true });
+  setOverlayMouseIgnore(window, true);
   window.on('blur', () => {
     if (window === overlay) resetOverlayInteraction(true);
   });
@@ -3306,7 +3405,7 @@ void app.whenReady().then(() => {
     parentPid: process.ppid,
     version: app.getVersion(),
   });
-  app.setActivationPolicy('accessory');
+  if (process.platform === 'darwin') app.setActivationPolicy('accessory');
   registerIpc();
   overlayRecovery = new OverlayRecoveryController((reason) => {
     rendererEventsEnabled = false;
@@ -3337,11 +3436,8 @@ void app.whenReady().then(() => {
   createTray();
 
   shortcut = new LiveGlobalShortcut(globalShortcut, toggleLive, (state) => {
-    const changed = selfChecks.globalShortcut !== state.healthy;
-    selfChecks.globalShortcut = state.healthy;
-    if (!state.healthy) failClosedForReadinessLoss();
+    applyShortcutHealth(state.healthy);
     publishState();
-    if (changed) scheduleReadinessReconnect();
   });
 
   appshotReadiness = new AppshotReadinessMonitor((state) => {
@@ -3370,11 +3466,11 @@ void app.whenReady().then(() => {
     if (pendingVisualSourceChange?.source === 'screen') {
       applyPendingVisualSourceChange();
     }
-    if (visualInput?.source !== 'camera' && !visualSourceReady('screen')) {
+    if (visualInput?.source === 'screen' && !visualSourceReady('screen')) {
       failClosedForReadinessLoss();
     }
     publishState();
-    if (changed && visualInput?.source !== 'camera') {
+    if (changed && visualInput?.source === 'screen') {
       scheduleReadinessReconnect('visual');
     }
   });
@@ -3411,6 +3507,7 @@ void app.whenReady().then(() => {
       getReadiness: () => ({
         permissions: { ...permissions },
         selfChecks: { ...selfChecks },
+        capabilities: hostDeviceCapabilities(),
       }),
       onSnapshot: (snapshot) => {
         writeLiveDiagnostic('daemon_connection', {

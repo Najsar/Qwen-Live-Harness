@@ -25,7 +25,12 @@ const tree = ts.createSourceFile(
   ts.ScriptTarget.Latest,
   true,
 );
-const names = new Set(['isTrustedSender', 'registerIpc', 'publicState']);
+const names = new Set([
+  'isTrustedSender',
+  'registerIpc',
+  'publicState',
+  'hostDeviceCapabilities',
+]);
 const functions = tree.statements.filter(
   (node) =>
     ts.isFunctionDeclaration(node) && node.name && names.has(node.name.text),
@@ -106,6 +111,7 @@ function fixture() {
       state: 'idle',
       shortcut: 'Command+E',
     }),
+    process: { platform: 'darwin' },
   };
   const code = `${functions.map((node) => node.getText(tree)).join('\n')}\nregisterIpc(); ({ publicState });`;
   const controls = runInNewContext(

@@ -33,6 +33,7 @@ const tree = ts.createSourceFile(
 const names = new Set([
   'resolvedTheme',
   'publicState',
+  'hostDeviceCapabilities',
   'publishState',
   'publishOverlayState',
   'registerIpc',
@@ -233,6 +234,7 @@ function fixture(saved?: LiveTheme, systemDark = false) {
     },
     rebuildTrayMenu: () => {},
     maybeStartStartupInteraction: () => {},
+    process: { platform: 'darwin' },
     ipcMain: {
       on: (channel: string, callback: Handler) =>
         handlers.set(channel, callback),

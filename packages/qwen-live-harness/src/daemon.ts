@@ -463,7 +463,11 @@ export class LiveDaemon {
             }),
       },
       logger: this.logger,
-      ...(this.config.shortcut ? { shortcut: this.config.shortcut } : {}),
+      ...(this.config.shortcut
+        ? { shortcut: this.config.shortcut }
+        : process.platform === 'linux'
+          ? { shortcut: 'Control+E' }
+          : {}),
       getProviderReadiness: () =>
         this.config.realtime.apiKey
           ? { state: 'ready' }
@@ -498,6 +502,7 @@ export class LiveDaemon {
       host: coordinator,
       registry: this.registry,
       realtime: {
+        provider: this.config.realtime.provider,
         endpoint: this.config.realtime.endpoint,
         apiKey: this.config.realtime.apiKey,
         model: this.config.realtime.model,
