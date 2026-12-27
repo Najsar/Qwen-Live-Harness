@@ -3701,6 +3701,137 @@ describe('Host coordinator failure diagnostics', () => {
     );
   });
 
+  function linuxAudioHello(
+    overrides: Partial<LiveHostHello> = {},
+  ): LiveHostHello {
+    const { displayCaptureV1: _displayCaptureV1, ...hello } = readyHello({
+      capabilities: {
+        outputAudioEndMarkerV1: true,
+        screenCapture: false,
+        appshot: false,
+        camera: true,
+        globalShortcut: true,
+      },
+      permissions: {
+        microphone: 'granted',
+        camera: 'not_determined',
+        accessibility: 'not_determined',
+        screenRecording: 'denied',
+      },
+      selfChecks: {
+        audioInput: true,
+        audioOutput: true,
+        globalShortcut: false,
+        appshot: false,
+      },
+      ...overrides,
+    });
+    return hello;
+  }
+
+  it('becomes idle only after a Linux Host reconnects with granted microphone and validated audio', () => {
+    const value = coordinator();
+    const waiting = connectReady(
+      value,
+      linuxAudioHello({
+        permissions: {
+          microphone: 'not_determined',
+          camera: 'not_determined',
+          accessibility: 'not_determined',
+          screenRecording: 'denied',
+        },
+        selfChecks: {
+          audioInput: false,
+          audioOutput: false,
+          globalShortcut: false,
+          appshot: false,
+        },
+      }),
+    );
+    expect(value.getStatus()).toMatchObject({
+      available: false,
+      blocker: 'microphone_permission',
+    });
+    waiting.close();
+    connectReady(value, linuxAudioHello());
+    expect(value.getStatus()).toMatchObject({ available: true, state: 'idle' });
+  });
+
+  it('keeps a Linux Host unavailable after a permission-only grant until audio validates', () => {
+    const value = coordinator();
+    const grantedWithoutAudio = connectReady(
+      value,
+      linuxAudioHello({
+        selfChecks: {
+          audioInput: false,
+          audioOutput: false,
+          globalShortcut: false,
+          appshot: false,
+        },
+      }),
+    );
+    expect(value.getStatus()).toMatchObject({
+      available: false,
+      blocker: 'audio_input',
+    });
+    grantedWithoutAudio.close();
+    connectReady(value, linuxAudioHello());
+    expect(value.getStatus()).toMatchObject({ available: true, state: 'idle' });
+  });
+
+  it('stays unavailable when Linux audio validation fails', () => {
+    const value = coordinator();
+    connectReady(
+      value,
+      linuxAudioHello({
+        permissions: {
+          microphone: 'not_determined',
+          camera: 'not_determined',
+          accessibility: 'not_determined',
+          screenRecording: 'denied',
+        },
+        selfChecks: {
+          audioInput: false,
+          audioOutput: false,
+          globalShortcut: false,
+          appshot: false,
+        },
+      }),
+    );
+    expect(value.getStatus()).toMatchObject({
+      available: false,
+      blocker: 'microphone_permission',
+    });
+  });
+
+  it('fails closed when a ready Linux Host reconnects after microphone revocation', () => {
+    const value = coordinator();
+    const ready = connectReady(value, linuxAudioHello());
+    expect(value.getStatus()).toMatchObject({ available: true, state: 'idle' });
+    ready.close();
+    connectReady(
+      value,
+      linuxAudioHello({
+        permissions: {
+          microphone: 'denied',
+          camera: 'not_determined',
+          accessibility: 'not_determined',
+          screenRecording: 'denied',
+        },
+        selfChecks: {
+          audioInput: false,
+          audioOutput: true,
+          globalShortcut: false,
+          appshot: false,
+        },
+      }),
+    );
+    expect(value.getStatus()).toMatchObject({
+      available: false,
+      blocker: 'microphone_permission',
+    });
+  });
+
   it('still requires a working shortcut for a capture-capable desktop Host', () => {
     const value = coordinator();
     connectReady(

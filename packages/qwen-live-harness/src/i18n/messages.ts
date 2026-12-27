@@ -291,8 +291,9 @@ export const LIVE_MESSAGES = {
   'ui.cameraBadge': { en: 'Camera · {mode}', 'zh-CN': '摄像头 · {mode}' },
   'ui.localPreview': { en: 'Local preview', 'zh-CN': '本地预览' },
   'ui.setupHint': {
-    en: 'Choose Screen or Camera. Only that video source needs access; microphone permission is separate.',
-    'zh-CN': '选择屏幕或摄像头，只需授权所选画面来源；麦克风需要单独授权。',
+    en: 'Choose Screen, Camera, or Audio-only. A video source needs its own access; microphone permission is separate.',
+    'zh-CN':
+      '可选择屏幕、摄像头或仅音频。画面来源需要单独授权；麦克风也需要单独授权。',
   },
   'ui.microphone': { en: 'Microphone', 'zh-CN': '麦克风' },
   'ui.accessibility': { en: 'Accessibility', 'zh-CN': '辅助功能' },
@@ -1315,8 +1316,8 @@ export const LIVE_MESSAGES = {
     'zh-CN': '桌面应用与命令行程序不兼容，请安装配套版本。',
   },
   'runtime.microphonePermission': {
-    en: 'Allow microphone access in System Settings to start a call.',
-    'zh-CN': '请在系统设置中允许使用麦克风，再开始通话。',
+    en: 'Allow microphone access to start a call.',
+    'zh-CN': '请允许使用麦克风，再开始通话。',
   },
   'runtime.cameraPermission': {
     en: 'Allow camera access in System Settings to use this video source.',

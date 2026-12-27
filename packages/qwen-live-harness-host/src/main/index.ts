@@ -527,7 +527,9 @@ function microphonePermission(): PermissionState {
     } catch {
       /* Linux Chromium reports media access through getUserMedia. */
     }
-    return selfChecks.audioInput ? 'granted' : 'not_determined';
+    if (selfChecks.audioInput || permissions.microphone === 'granted')
+      return 'granted';
+    return 'not_determined';
   }
   const status = systemPreferences.getMediaAccessStatus('microphone');
   if (status === 'granted') return 'granted';
@@ -2919,6 +2921,7 @@ function registerIpc(): void {
       publishState();
       return;
     }
+    const previousMicrophone = permissions.microphone;
     const changed =
       selfChecks.audioInput !== nextInput ||
       selfChecks.audioOutput !== nextOutput;
@@ -2926,7 +2929,10 @@ function registerIpc(): void {
     selfChecks.audioOutput = nextOutput;
     if (nextInput && nextOutput) {
       audioTransportFailed = false;
-      if (process.platform !== 'darwin') permissions.microphone = 'granted';
+      if (process.platform !== 'darwin') {
+        permissions.microphone =
+          microphonePermission() === 'denied' ? 'denied' : 'granted';
+      }
     } else {
       if (
         !checking &&
@@ -2939,7 +2945,8 @@ function registerIpc(): void {
       failClosedForReadinessLoss();
     }
     publishState();
-    if (changed) scheduleReadinessReconnect();
+    if (changed || permissions.microphone !== previousMicrophone)
+      scheduleReadinessReconnect();
   });
   ipcMain.on('live:audio:capture-error', (event, value: unknown) => {
     if (isTrustedSender(event) && rendererEventsEnabled) {

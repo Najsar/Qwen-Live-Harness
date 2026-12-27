@@ -512,8 +512,17 @@ async function installLatestHost(
   }
 }
 
-export function locateCheckoutHostDirectory(): string {
-  const here = path.dirname(fileURLToPath(import.meta.url));
+export interface CheckoutHostDiscovery {
+  /** Test-only module URL used to resolve a fixture daemon package. */
+  moduleUrl?: string;
+}
+
+export function locateCheckoutHostDirectory(
+  discovery: CheckoutHostDiscovery = {},
+): string {
+  const here = path.dirname(
+    fileURLToPath(discovery.moduleUrl ?? import.meta.url),
+  );
   const candidates = [
     path.resolve(here, '../../../qwen-live-harness-host'),
     path.resolve(here, '../../qwen-live-harness-host'),
@@ -577,9 +586,10 @@ function waitForSpawn(
 
 export async function launchLinuxSourceHost(
   options?: LiveHostLaunchOptions,
+  discovery: CheckoutHostDiscovery = {},
 ): Promise<void> {
   options?.signal?.throwIfAborted();
-  const hostDirectory = locateCheckoutHostDirectory();
+  const hostDirectory = locateCheckoutHostDirectory(discovery);
   const electron = await findCheckoutElectron(hostDirectory);
   const hostArgs = [hostDirectory];
   if (options?.debug) hostArgs.push('--live-harness-debug');

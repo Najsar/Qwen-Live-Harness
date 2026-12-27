@@ -33,6 +33,7 @@ function fixture() {
     'failClosedForReadinessLoss',
     'applyShortcutHealth',
     'isHostReady',
+    'microphonePermission',
     'effectiveLiveStatus',
     'publicState',
     'newConversation',
@@ -146,6 +147,9 @@ function fixture() {
       on: (name: string, handler: Handler) => handlers.set(name, handler),
     },
     READINESS_RECONNECT_DEBOUNCE_MS: 2500,
+    systemPreferences: {
+      getMediaAccessStatus: () => 'granted',
+    },
     process: { platform: 'darwin' as NodeJS.Platform },
   };
   const controls = runInNewContext(
